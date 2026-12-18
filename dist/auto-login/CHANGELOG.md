@@ -17,6 +17,53 @@
 
 ---
 
+## [3.10.0] - 2026-12-18
+
+### 新增
+
+- **教务系统登录页自动选「统一认证」并跳转**。打开
+  `https://jwxt.hbut.edu.cn/admin/login` 或 `https://hbut.jw.chaoxing.com/admin/login` 时，
+  超星教务的登录页默认停在「账号登录」页签。现在脚本自动点「统一认证」页签 →
+  跳 `/admin/caslogin` → 302 到 `auth.hbut.edu.cn/authserver/login?service=...`，
+  后面的验证码识别与提交由 CAS 流程接手；登录成功后 CAS 再跳回教务系统。
+- 新增 `@match https://jwxt.hbut.edu.cn/admin/login*`、
+  `@match https://hbut.jw.chaoxing.com/admin/login*`。
+- 面板里的「登录」按钮在教务系统登录页也显示（手动触发一次跳转）。
+- 菜单「⚡ 立即登录」现在同时支持 epay 与教务系统登录页。
+
+### 实现
+
+两个域名返回的是同一套页面（实测逐字节一致，只有 hostname 不同）。登录页的
+「统一认证」入口有三种形态，脚本按顺序找：
+
+| 顺序 | 形态 | 处理 |
+|---|---|---|
+| ① | 页签 `li.tit-sfkqcas`（带 `data-jump-timing="1"` `data-jump-url="/admin/caslogin"`） | 点击 —— 页面自己的 jQuery 处理器执行 `location.href = jumpUrl` |
+| ② | 页签不带 jump-timing（点了只切到 `.box-sfkqcas` 面板） | 900ms 后点面板里的 `a.btn-tyrz[href="/admin/caslogin"]` |
+| ③ | 页面脚本没跑起来（只剩静态模板里的「统一认证」文字、没有链接） | 2.2s 后直接 `location.href = '/admin/caslogin'` |
+
+后台把统一认证关掉时页面上没有任何入口：等 5 秒后提示「没找到统一认证入口，请手动登录」，
+不硬跳。
+
+另外，实测 CAS 服务器对来自 `hbut.jw.chaoxing.com` 的 Referer 返回 **404**
+（同一个 `/admin/caslogin` 跳转，Referer 是 `jwxt.hbut.edu.cn` 时返回 200）。
+页面自带 `<meta name="referrer" content="origin">`，直接点会带上 chaoxing 源而失败，
+所以跳转前把页面上的 referrer meta 改成 `no-referrer`，让请求不带 Referer ——
+两个域名都能正常到 CAS 登录页（已在真实页面验证）。
+
+### 行为边界
+
+- **只在 `/admin/login` 页面介入**：`@match` 已限死，脚本里再判一次 pathname；
+  登录后进到教务首页不会弹面板。
+- **防死循环**：自动跳转计数存 sessionStorage（`hbut_jwxt_state`），
+  120 秒内最多自动跳 2 次；到上限后停下并提示手动点「统一认证登录」，
+  但面板里的「登录」按钮（手动触发）不受限制。
+- **「跳过」**：点面板「跳过」后本次不自动跳，面板「登录」按钮仍可手动跳。
+- 教务系统页面不插绿色「一键登录」（页面上的 `#loginButton` 是账号密码登录，不是统一认证），
+  手动入口统一放在面板里。
+
+---
+
 ## [3.9.0] - 2026-11-03
 
 ### 新增

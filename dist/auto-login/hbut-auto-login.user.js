@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         湖工大统一认证 · 自动登录
 // @namespace    local.hbut.autologin
-// @version      3.9.0
-// @description  自动识别图形验证码完成登录，OCR 跑在浏览器里，带常驻控制面板，支持手机端与 CARSI 自动选校
+// @version      3.10.0
+// @description  自动识别图形验证码完成登录，OCR 跑在浏览器里，带常驻控制面板，支持手机端、CARSI 自动选校与教务系统统一认证跳转
 // @author       Ryan-alpaca
 // @match        https://auth.hbut.edu.cn/authserver/login*
 // @match        http://epay.hbut.edu.cn/*
 // @match        https://ds.carsi.edu.cn/login/index*
+// @match        https://jwxt.hbut.edu.cn/admin/login*
+// @match        https://hbut.jw.chaoxing.com/admin/login*
 // @updateURL    https://raw.githubusercontent.com/Ryan-alpaca/hbut-kit/main/dist/auto-login/hbut-auto-login.user.js
 // @downloadURL  https://raw.githubusercontent.com/Ryan-alpaca/hbut-kit/main/dist/auto-login/hbut-auto-login.user.js
 // @require      https://registry.npmmirror.com/onnxruntime-web/1.20.0/files/dist/ort.min.js
@@ -108,6 +110,7 @@
   // CARSI 选校模式：'auto' 自动选中（默认）| 'button' 只加一个按钮 | 'off' 完全不介入
   // 兼容旧值：'1' 等同 auto，'0' 等同 off
   const K_CARSI = 'hbut_carsi';
+  const K_JWXT = 'hbut_jwxt_state'; // 教务系统统一认证跳转计数（sessionStorage）
 
   // CARSI 联邦里湖北工业大学的 IdP 标识（CARSI 会员列表里的 entityID）
   const CARSI_ENTITY = 'https://idp.hbut.edu.cn/idp/shibboleth';
@@ -148,13 +151,17 @@
     (W.navigator && W.navigator.userAgent) || navigator.userAgent || ''
   );
 
-  // 三个站点的机制完全不同：
+  // 四个站点的机制完全不同：
   //   cas   —— auth.hbut.edu.cn，表单 #pwdFromId，走 CAS 票据
   //   epay  —— http://epay.hbut.edu.cn/，ASP.NET 表单，自带验证码（只开 80 端口）
   //   carsi —— ds.carsi.edu.cn，联邦选校页，只负责把用户送到本校 IdP
+  //   jwxt  —— jwxt.hbut.edu.cn / hbut.jw.chaoxing.com（超星教务系统），
+  //            登录页默认停在「账号登录」，脚本替用户点「统一认证登录」跳去 CAS，
+  //            后面的验证码识别由 cas 流程接手
   const HOST = (W.location && W.location.hostname) || '';
   const SITE = HOST === 'epay.hbut.edu.cn' ? 'epay'
              : HOST === 'ds.carsi.edu.cn' ? 'carsi'
+             : (HOST === 'jwxt.hbut.edu.cn' || HOST === 'hbut.jw.chaoxing.com') ? 'jwxt'
              : 'cas';
 
   // 页面自己的 AES 加密函数，可能挂在任一个 window 上，都找一遍
@@ -432,9 +439,9 @@
     };
     UI.root.getElementById('btn-set').onclick = (e) => { e.stopPropagation(); openSettings(); };
 
-    // epay 页面上没有 #login_submit 可以挂绿色按钮，所以把手动入口放面板里
+    // epay / 教务系统页面上没有 #login_submit 可以挂绿色按钮，所以把手动入口放面板里
     const loginBtn = UI.root.getElementById('btn-login');
-    if (SITE === 'epay' && loginBtn) {
+    if ((SITE === 'epay' || SITE === 'jwxt') && loginBtn) {
       loginBtn.style.display = '';
       loginBtn.onclick = (e) => {
         e.stopPropagation();
@@ -1481,6 +1488,123 @@
   }
 
   // =========================================================================
+  // 教务系统流程（jwxt.hbut.edu.cn / hbut.jw.chaoxing.com）
+  // ---------------------------------------------------------------------------
+  // 超星教务系统的登录页有「账号登录 / 统一认证」两套入口，默认停在账号登录页签。
+  // 点「统一认证」后跳 /admin/caslogin → 302 到
+  //   https://auth.hbut.edu.cn/authserver/login?service=https%3A%2F%2Fjwxt.hbut.edu.cn%2Fadmin%2Fcaslogin
+  // 后面的验证码识别与提交由 CAS 流程接手，登录成功后 CAS 再跳回教务系统。
+  // 所以这里只做一件事：替用户选「统一认证登录」并跳过去。
+  //
+  // 两个域名返回的是同一套页面（实测逐字节一致，只有 hostname 不同），流程完全一样。
+  //
+  // 页面上的入口有几种形态：
+  //   ① 页签 <li class="tit-sfkqcas" data-jump-timing="1" data-jump-url="/admin/caslogin"><a>统一认证</a></li>
+  //      —— 点击后页面自己的 jQuery 处理器执行 window.location.href = jumpUrl
+  //   ② 页签没有 data-jump-timing（或不是 1）：点击只是切到 .box-sfkqcas 面板，
+  //      面板里才有 <a class="btn-tyrz" href="/admin/caslogin">统一认证登录</a>
+  //   ③ 后台把统一认证关了：两种入口都没有 —— 不硬来，提示用户手动登录
+  // =========================================================================
+  const JWXT_CAS_PATH = '/admin/caslogin';
+  const JWXT_MAX_TRIES = 2;       // 自动跳转最多几次，防止 CAS 登录失败后无限来回跳
+  const JWXT_STATE_TTL = 120000;  // 计数有效期，过了就重新算
+
+  function isJwxtLoginPage() {
+    // @match 已经限制到 /admin/login*，这里再判一次，防页面内跳转后误动作
+    return /\/admin\/login/.test((W.location && W.location.pathname) || '');
+  }
+
+  function readJwxtState() {
+    try {
+      const st = JSON.parse(W.sessionStorage.getItem(K_JWXT) || 'null');
+      if (st && typeof st.ts === 'number' && Date.now() - st.ts < JWXT_STATE_TTL) return st;
+    } catch (e) { /* 隐私模式等 */ }
+    return { tries: 0, ts: Date.now() };
+  }
+
+  function writeJwxtState(tries) {
+    try { W.sessionStorage.setItem(K_JWXT, JSON.stringify({ tries: tries, ts: Date.now() })); }
+    catch (e) { /* 忽略 */ }
+  }
+
+  // 找「统一认证」入口：页签 → 带 caslogin 链接的按钮 → 文字匹配兜底
+  function findJwxtCasEntry() {
+    const tab = document.querySelector('li.tit-sfkqcas');
+    if (tab) return tab;
+    const link = document.querySelector('a.btn-tyrz[href], a[href*="' + JWXT_CAS_PATH + '"]');
+    if (link) return link;
+    const cands = document.querySelectorAll('.hd li, .bd a, .bd button');
+    for (const el of cands) {
+      const t = (el.textContent || '').replace(/\s+/g, '');
+      if (t === '统一认证' || t === '统一认证登录') return el;
+    }
+    return null;
+  }
+
+  // 跳统一认证前把 Referer 关掉。
+  // 实测：同一个 /admin/caslogin 跳转，CAS 服务器对来自 hbut.jw.chaoxing.com 的
+  // Referer 返回 404（浏览器落到错误页），对 jwxt.hbut.edu.cn 的 Referer 返回 200。
+  // 页面本身带 <meta name="referrer" content="origin">，浏览器会带上 chaoxing 源；
+  // 改成 no-referrer 后请求不带 Referer，两个域名都能正常到 CAS 登录页。
+  function suppressReferrer() {
+    try {
+      const metas = document.querySelectorAll('meta[name="referrer"]');
+      if (metas.length) {
+        for (const m of metas) m.setAttribute('content', 'no-referrer');
+      } else if (document.head) {
+        const m = document.createElement('meta');
+        m.name = 'referrer';
+        m.content = 'no-referrer';
+        document.head.appendChild(m);
+      }
+    } catch (e) {}
+  }
+
+  async function runJwxtFlow(manual) {
+    await waitFor(() => document.body, 10000);
+    if (!isJwxtLoginPage()) return;
+
+    buildPanel();
+    setAccount('教务系统 · 统一认证');
+
+    // 页签是页面自己的 jQuery ready 里渲染的（initWjmmField），可能比脚本晚一点
+    const entry = await waitFor(findJwxtCasEntry, 5000);
+    if (!entry) {
+      setStatus('没找到「统一认证登录」入口（教务系统可能没开统一认证），请用账号密码手动登录', 'warn');
+      return;
+    }
+
+    const st = readJwxtState();
+    if (!manual && st.tries >= JWXT_MAX_TRIES) {
+      setStatus(`已自动跳转统一认证 ${st.tries} 次仍未登录成功，请手动点「统一认证登录」`, 'err');
+      return;
+    }
+
+    if (!manual) writeJwxtState(st.tries + 1);
+    setStatus('正在选择「统一认证登录」…', 'busy');
+    suppressReferrer();
+    try { entry.click(); } catch (e) {}
+
+    // ① 页签带 data-jump-timing=1 时，点击后页面自己就跳走了。
+    // ② 如果点击只是切到了统一认证面板（没跳），再点面板里的「统一认证登录」。
+    // ③ 页面脚本没接住（jQuery 没加载等），直接访问 /admin/caslogin —— 它 302 到统一认证。
+    setTimeout(() => {
+      try {
+        if (!isJwxtLoginPage()) return;
+        const link = document.querySelector('a[href*="' + JWXT_CAS_PATH + '"]');
+        if (link) link.click();
+      } catch (e) {}
+    }, 900);
+    setTimeout(() => {
+      try {
+        if (!isJwxtLoginPage()) return;
+        setStatus('正在跳转统一认证…', 'busy');
+        W.location.href = JWXT_CAS_PATH;
+      } catch (e) {}
+    }, 2200);
+  }
+
+  // =========================================================================
   // 主流程
   // =========================================================================
   let running = false;
@@ -1493,6 +1617,19 @@
       return;
     }
     running = true;
+
+    // 教务系统：只负责跳统一认证，后面交给 auth 的 CAS 流程
+    if (SITE === 'jwxt') {
+      try {
+        await runJwxtFlow(manual);
+      } catch (e) {
+        console.error('[湖工大自动登录] 教务系统流程出错', e);
+        setStatus('教务系统流程出错：' + (e && e.message ? e.message : e), 'err');
+      } finally {
+        running = false;
+      }
+      return;
+    }
 
     // epay 是完全独立的机制，走另一条路
     if (SITE === 'epay') {
@@ -1668,8 +1805,8 @@
       GM_setValue(K_ANIM, off ? '1' : '0');
       setStatus(off ? '验证码动画已开启' : '验证码动画已关闭', 'ok');
     });
-    GM_registerMenuCommand('⚡ 立即登录（epay）', () => {
-      if (SITE !== 'epay') { setStatus('当前不在 epay 页面', 'warn'); return; }
+    GM_registerMenuCommand('⚡ 立即登录（epay / 教务）', () => {
+      if (SITE !== 'epay' && SITE !== 'jwxt') { setStatus('当前不在 epay / 教务登录页', 'warn'); return; }
       runFlow({ manual: true });
     });
     GM_registerMenuCommand('🏫 CARSI 选校：' + carsiLabel(carsiMode()) + '（点击切换）', () => {
@@ -1695,9 +1832,11 @@
     W.sessionStorage.removeItem(K_SKIP);
     waitFor(() => document.body, 5000).then(() => {
       buildPanel();
-      setStatus('本次已跳过自动登录，可手动点「一键登录」', 'info');
-      // 跳过自动登录，但手动入口还是留着
-      waitFor(() => qf('#login_submit'), 8000).then(injectQuickButton);
+      setStatus(SITE === 'jwxt'
+        ? '本次已跳过自动跳转，可手动点面板「登录」'
+        : '本次已跳过自动登录，可手动点「一键登录」', 'info');
+      // 跳过自动登录，但手动入口还是留着（教务系统的手动入口在面板里）
+      if (SITE !== 'jwxt') waitFor(() => qf('#login_submit'), 8000).then(injectQuickButton);
     });
   } else {
     runFlow().catch((e) => {
