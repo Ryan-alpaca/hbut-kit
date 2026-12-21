@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>湖工大 hbut-kit</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <div class="logo">H</div>
+    <div class="who">
+      <div class="title">湖工大 hbut-kit</div>
+      <div class="sub">自动登录 · 选课助手</div>
+    </div>
+    <span class="ver" id="ver"></span>
+  </header>
+
+  <section>
+    <div class="sec-title">当前页面命令</div>
+    <div id="cmds" class="cmds"></div>
+    <div id="empty" class="empty" hidden>
+      当前页面没有可用命令。<br>
+      命令只在统一认证 / 缴费 / 教务登录 / CARSI 选校页出现；
+      登录面板在页面右下角。
+    </div>
+  </section>
+
+  <footer>面板与设置在页面右下角</footer>
+  <script src="popup.js"></script>
+</body>
+</html>

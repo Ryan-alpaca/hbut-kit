@@ -51,6 +51,22 @@
 
 ---
 
+## 浏览器扩展（不用篡改猴）
+
+把仓库里的脚本打成一个 **Manifest V3 扩展**（Edge / Chrome），模型和运行库全部打包、离线可用：
+
+1. 下载 [`dist/extension/hbut-kit-extension.zip`](dist/extension/hbut-kit-extension.zip)，解压到一个固定目录
+2. 打开 `edge://extensions/`（Chrome 是 `chrome://extensions/`）→ 开启「开发人员模式」→
+   「加载解压缩的扩展」→ 选择解压出来的文件夹（里面直接是 `manifest.json`）
+
+包含：统一认证自动登录（`auth` / `epay` / CARSI / 教务登录页）、湖工大选课助手。
+菜单命令在工具栏图标的弹窗里；页面右下角面板与油猴版一致。
+
+详细说明、权限和与油猴版的差异见 [`extension/README.md`](extension/README.md)，
+版本记录见 [`extension/CHANGELOG.md`](extension/CHANGELOG.md)（当前 v0.1.0，**测试版**）。
+
+---
+
 ## 它们解决什么问题
 
 ### 选课助手
@@ -83,6 +99,12 @@
 ├── README.md
 ├── LICENSE
 ├── .gitignore
+│
+├── extension/                ← ★ 浏览器扩展（可直接加载，详见 extension/README.md）
+│   ├── manifest.json / popup.* / background.js / icons/
+│   ├── content/              ← 由 dev/build/build_extension.py 生成
+│   ├── vendor/               ← onnxruntime-web、crypto-js
+│   └── assets/models/        ← 验证码识别模型
 │
 ├── dist/                     ← ★ 发布目录（可直接安装的脚本）
 │   ├── README.md
@@ -117,7 +139,7 @@
 
 本仓库以 **MIT** 许可发布，见 [`LICENSE`](LICENSE)。
 
-脚本用到的第三方作品（ddddocr 的 OCR 模型、onnxruntime-web）各自的版权声明
+脚本和扩展用到的第三方作品（ddddocr 的 OCR 模型、onnxruntime-web、crypto-js）各自的版权声明
 保留在 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) 里。
 其中 `dist/auto-login/models/captcha_cropped.onnx` 是 ddddocr 模型的**裁剪版本**，
 同为 MIT，按许可要求附上了原始声明与改动说明。

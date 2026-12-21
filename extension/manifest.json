@@ -1,0 +1,75 @@
+{
+  "manifest_version": 3,
+  "name": "湖工大 hbut-kit 助手",
+  "short_name": "hbut-kit",
+  "version": "0.1.0",
+  "version_name": "0.1.0 beta",
+  "description": "湖北工业大学校园系统增强：统一认证 / 缴费 / 教务系统自动登录，选课助手。识别模型与运行库已打包，离线可用。",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "湖工大 hbut-kit",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "permissions": ["storage", "activeTab"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "host_permissions": [
+    "https://auth.hbut.edu.cn/*",
+    "http://epay.hbut.edu.cn/*",
+    "https://ds.carsi.edu.cn/*",
+    "https://jwxt.hbut.edu.cn/*",
+    "https://hbut.jw.chaoxing.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://auth.hbut.edu.cn/authserver/login*",
+        "http://epay.hbut.edu.cn/*",
+        "https://ds.carsi.edu.cn/login/index*",
+        "https://jwxt.hbut.edu.cn/admin/login*",
+        "https://hbut.jw.chaoxing.com/admin/login*"
+      ],
+      "js": [
+        "vendor/ort/ort.min.js",
+        "vendor/crypto-js.js",
+        "content/auto-login.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://jwxt.hbut.edu.cn/*",
+        "https://hbut.jw.chaoxing.com/*"
+      ],
+      "js": ["content/course-helper.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["vendor/ort/*", "assets/*"],
+      "matches": [
+        "https://auth.hbut.edu.cn/*",
+        "http://epay.hbut.edu.cn/*",
+        "https://ds.carsi.edu.cn/*",
+        "https://jwxt.hbut.edu.cn/*",
+        "https://hbut.jw.chaoxing.com/*"
+      ]
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}

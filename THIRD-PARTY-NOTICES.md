@@ -36,16 +36,17 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 
 ---
 
-## 2. onnxruntime-web（运行时加载，未分发）
+## 2. onnxruntime-web
 
 | 项 | 内容 |
 |---|---|
 | 项目 | [Microsoft ONNX Runtime](https://github.com/microsoft/onnxruntime) |
 | 许可 | MIT |
-| 分发位置 | 无。`hbut-auto-login.user.js` 通过 `@require` 从 CDN 加载 |
+| 分发位置 | 用户脚本：不包含（`hbut-auto-login.user.js` 通过 `@require` 从 CDN 加载）<br>浏览器扩展：随包分发在 `extension/vendor/ort/`（`ort.min.js`、`ort-wasm-simd-threaded.mjs`、`ort-wasm-simd-threaded.wasm`，版本 1.20.0，未修改） |
 | 是否修改 | 否 |
 
-因为本仓库**不包含**它的代码副本，严格来说不构成再分发；列出仅为说明依赖关系。
+用户脚本不包含它的代码副本，列出仅为说明依赖关系；扩展版（MV3 不允许加载远程代码）
+把运行库和 wasm 一并打进包里，因此这里保留 MIT 许可与版权声明。
 
 ```
 MIT License
@@ -61,7 +62,44 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ---
 
-## 3. 本仓库不包含什么
+## 3. crypto-js（扩展版随包分发）
+
+| 项 | 内容 |
+|---|---|
+| 项目 | [crypto-js](https://github.com/brix/crypto-js) |
+| 许可 | MIT |
+| 分发位置 | `extension/vendor/crypto-js.js`（版本 4.2.0，未修改） |
+| 是否修改 | 否 |
+
+扩展版内容脚本在隔离世界里看不到页面上的 `encryptPassword`，因此用 crypto-js
+按相同算法（AES-CBC-PKCS7）复刻了统一认证页面的密码加密，见 `extension/src/shim.js`。
+
+```
+Copyright (c) 2009-2013 Jeff Mott
+Copyright (c) 2013-2016 Evan Vosberg
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+---
+
+## 4. 本仓库不包含什么
 
 为避免误解，明确说明：
 
@@ -72,7 +110,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ---
 
-## 4. 与「版权」无关但需要说明的
+## 5. 与「版权」无关但需要说明的
 
 - 脚本会**自动化操作**学校系统。这可能涉及学校的使用规定，属于**合规**问题而非版权问题，
   使用前请自行确认。
